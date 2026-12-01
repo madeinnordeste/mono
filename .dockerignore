@@ -1,0 +1,13 @@
+.git
+.github
+.lando.yml
+.env
+node_modules
+vendor
+public/build
+storage/logs/*
+!storage/logs/.gitignore
+bootstrap/cache/*
+!bootstrap/cache/.gitignore
+.phpunit.result.cache
+tests

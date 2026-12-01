@@ -1,0 +1,83 @@
+name: mono
+
+services:
+  # Equivale ao "appserver" do Lando: nginx + PHP-FPM 8.3 + aplicação.
+  appserver:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mono-appserver:latest
+    container_name: mono-appserver
+    restart: unless-stopped
+
+    # Carrega APP_KEY, APP_URL, DB_*, REDIS_*, etc. do .env do projeto.
+    env_file:
+      - .env
+    environment:
+      VIEW_COMPILED_PATH: /tmp/mono/storage/framework/views
+      DB_HOST: ${DB_HOST:-database}
+      DB_PORT: ${DB_PORT:-3306}
+      REDIS_HOST: ${REDIS_HOST:-cache}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      # MailHog não faz parte deste stack; por padrão o mail vai para o log.
+      # Para usar um SMTP externo, defina COMPOSE_MAIL_MAILER=smtp no .env.
+      MAIL_MAILER: ${COMPOSE_MAIL_MAILER:-log}
+
+    ports:
+      - "${APP_PORT:-8000}:80"
+
+    volumes:
+      - storage:/var/www/html/storage
+
+    depends_on:
+      database:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Equivale a "config.database: mysql" do Lando.
+  database:
+    image: mysql:8.0
+    container_name: mono-database
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-laravel}
+      MYSQL_USER: ${DB_USERNAME:-laravel}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-laravel}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Opcional: expose o MySQL na rede (ex.: para inspecionar de outra máquina).
+    # ports:
+    #   - "${DB_HOST_PORT:-3306}:3306"
+
+  # Equivale a "config.cache: redis:7" do Lando.
+  cache:
+    image: redis:7
+    container_name: mono-cache
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - cache:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  database:
+  cache:
+  storage:
